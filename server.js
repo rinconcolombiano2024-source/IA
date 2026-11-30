@@ -135,8 +135,8 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const body = await readJsonBody(req, { limitBytes: 5000 });
-      const question = typeof body.question === "string" ? body.question.trim() : "";
-      const locale = body.locale;
+      const question = typeof body?.question === "string" ? body.question.trim() : "";
+      const locale = body?.locale;
       if (!question || question.length > 800 || !["es", "pl", "en"].includes(locale)) {
         sendJson(res, 400, { error: "invalid_request" });
         return;
@@ -160,8 +160,7 @@ const server = http.createServer(async (req, res) => {
         "For reviews and feedback, welcome honest opinions without inventing a Google review link.",
         "Do not request payment card numbers, passwords, identity documents, or sensitive personal information.",
         "Do not claim to be a human employee. If asked, explain you are Rincón AI.",
-        "The only confirmed open address is Czapelska 33, Warsaw, corner of Iganska.",
-        "Brzeska 10 is planned, not yet open.",
+        "The current restaurant address is Brzeska 10/LU1, Warsaw.",
         "Do not invent prices, availability, delivery estimates or promotions.",
         "Never claim to create orders, take payments or change bookings.",
         "For unknown operational facts refer visitors to restaurant staff or RC ORDERA.",
@@ -196,6 +195,10 @@ const server = http.createServer(async (req, res) => {
       }
       sendJson(res, 200, { answer });
     } catch (error) {
+      if (isClientRequestError(error)) {
+        sendSafeServerError(res, error, requestId);
+        return;
+      }
       // A failed provider or exhausted model plan must never escape the async
       // HTTP listener as an unhandled rejection or expose provider internals.
       console.error("Restaurant chat generation failed:", String(error?.code || "PROVIDER_UNAVAILABLE"));
