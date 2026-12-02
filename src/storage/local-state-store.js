@@ -21,7 +21,7 @@ function createLocalStateStore(options = {}) {
     fs.mkdirSync(dataDir, { recursive: true });
   }
 
-  async function loadHistory(limit = 20) {
+  function readHistory(limit = 20) {
     ensureDataDir();
     if (!fs.existsSync(historyPath)) return [];
 
@@ -35,9 +35,13 @@ function createLocalStateStore(options = {}) {
     }
   }
 
+  async function loadHistory(limit = 20) {
+    return readHistory(limit);
+  }
+
   async function appendHistory(entry) {
-    ensureDataDir();
-    const history = await loadHistory(200);
+    // Keep read-modify-write synchronous within this runtime to avoid lost updates.
+    const history = readHistory(200);
     history.unshift(entry);
 
     const serialized = JSON.stringify(history.slice(0, 200), null, 2);
