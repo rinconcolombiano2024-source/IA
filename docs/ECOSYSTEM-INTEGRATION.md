@@ -36,3 +36,44 @@ unique tokens, test authenticated calls and cross-app denial, then integrate
 one backend at a time with the existing UI and fallback preserved.
 No external application is considered connected until its live round-trip is
 verified. Registration and guest quotas remain a separate concern.
+
+## Release acceptance and independent operation
+
+The following gates are mandatory before enabling a new consumer in production.
+They describe required checks, not a claim that the checks have passed.
+
+1. Record the central and consumer commit IDs, intended production deployment,
+   current independent behavior, and previous known-good deployment.
+2. Keep the existing feature disabled until its backend authentication,
+   unique server-only credentials, distributed quota and provider spending
+   limits are verified. No shared administrator token.
+3. Verify a small authorized advisory request in ES, PL and EN, and verify
+   missing credentials, wrong-app credentials and invalid input are rejected.
+   Use synthetic questions, not customer or employee data.
+4. Simulate timeout, unavailable service, throttling and malformed output.
+   Existing consumer operations must still work without central AI.
+5. Verify the application's own authorization and source of truth:
+   menus, orders, money and employee records are never changed by generated text.
+6. Enable only one consumer at a time. Observe errors and spending before
+   proceeding. Disable the optional integration if the gate fails; do not
+   revert unrelated customer operations or database records.
+7. Record verification evidence (test result, commit, deployment, environment,
+   date and rollback decision) without credentials, prompts or personal data.
+
+| Consumer | Independent function that must survive central AI outage |
+|---|---|
+| rincon-web | Public menu, contact and existing order navigation |
+| rc-ordera | Existing order, kitchen, payment and delivery workflows |
+| rc-wallet | Existing wallet authentication and authorized diagnostics |
+| rc-wallet-external | Existing local signing and authorized diagnostics |
+| control-horarios | Existing attendance and scheduling functionality |
+| rc-link-hunter | Existing authorized link audit and reporting |
+| genesis-world-global | Existing research/evaluation functionality |
+
+Rincón Web's specialized restaurant chat remains the preferred bridge; verify
+its existing local fallback and do not replace it with a generic chat endpoint.
+A location registry or published catalog is the source of truth for customer
+facts; AI must not invent opening status, prices, availability or order outcomes.
+A successful hosting build is not sufficient evidence of a live integration.
+Do not enable additional services, create new branches, or change billing
+settings as part of this acceptance checklist.
