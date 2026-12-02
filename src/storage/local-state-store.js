@@ -21,16 +21,20 @@ function createLocalStateStore(options = {}) {
     fs.mkdirSync(dataDir, { recursive: true });
   }
 
-  function readHistory(limit = 20) {
+  function readHistory(limit = 20, strict = false) {
     ensureDataDir();
-    if (!fs.existsSync(historyPath)) return [];
 
     try {
       const parsed = JSON.parse(fs.readFileSync(historyPath, "utf8"));
-      return Array.isArray(parsed)
-        ? parsed.slice(0, clampLimit(limit))
-        : [];
-    } catch {
+      if (!Array.isArray(parsed)) throw new Error("Invalid local history format.");
+      return parsed.slice(0, clampLimit(limit));
+    } catch (error) {
+      if (error.code === "ENOENT") return [];
+      if (strict) {
+        const failure = new Error("Local history cannot be read safely; append refused.");
+        failure.code = "LOCAL_HISTORY_UNREADABLE";
+        throw failure;
+      }
       return [];
     }
   }
@@ -41,7 +45,7 @@ function createLocalStateStore(options = {}) {
 
   async function appendHistory(entry) {
     // Keep read-modify-write synchronous within this runtime to avoid lost updates.
-    const history = readHistory(200);
+    const history = readHistory(200, true);
     history.unshift(entry);
 
     const serialized = JSON.stringify(history.slice(0, 200), null, 2);
