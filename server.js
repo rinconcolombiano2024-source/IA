@@ -1863,22 +1863,10 @@ function scrubLegacyPrivacyData() {
 }
 
 function scrubLegacyHistoryFile() {
+  const { scrubLegacyHistory } = require("./src/storage/legacy-history");
   const historyPath = path.join(dataDir, "history.json");
-  if (!fs.existsSync(historyPath)) return;
-
-  try {
-    const raw = JSON.parse(fs.readFileSync(historyPath, "utf8"));
-    if (!Array.isArray(raw)) return;
-
-    const sanitized = raw.slice(0, 200).map((entry) => sanitizeHistoryEntry(entry));
-
-    fs.writeFileSync(historyPath, JSON.stringify(sanitized, null, 2), "utf8");
-  } catch {
-    try {
-      fs.writeFileSync(historyPath, "[]\n", "utf8");
-    } catch {
-      // No bloquear el arranque si el archivo legado no puede sanearse.
-    }
+  if (scrubLegacyHistory(historyPath, sanitizeHistoryEntry) === "preserved") {
+    console.warn("Legacy history could not be sanitized safely; original preserved.");
   }
 }
 
