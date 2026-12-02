@@ -5,6 +5,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { createRuntimeGuard, parsePositiveInteger } = require("./src/security/runtime-guard");
 const { isPublicRequest } = require("./src/security/public-routes");
+const { authorizedApp, prepareAppQuestion } = require("./src/security/app-gateway");
 const { createRequestDeadline } = require("./src/core/request-deadline");
 const {
   readJsonBody,
@@ -207,6 +208,68 @@ const server = http.createServer(async (req, res) => {
       } else if (!res.writableEnded) {
         res.end();
       }
+    } finally {
+      runtimeGuard.releaseRun();
+    }
+    return;
+  }
+
+  // Scoped service integration; never grants access to admin, history or artifacts.
+  const appMatch = /^\/api\/integrations\/([a-z0-9-]+)\/chat$/.exec(url.pathname);
+  if (req.method === "POST" && appMatch) {
+    const appId = appMatch[1];
+    if (!authorizedApp(appId, req.headers.authorization, env)) {
+      sendJson(res, 401, { error: "unauthorized" });
+      return;
+    }
+    let prepared;
+    try {
+      prepared = prepareAppQuestion(appId, await readJsonBody(req, { limitBytes: 24000 }));
+    } catch (error) {
+      sendSafeServerError(res, error, requestId);
+      return;
+    }
+    if (!prepared) {
+      sendJson(res, 400, { error: "invalid_request" });
+      return;
+    }
+    const allowance = runtimeGuard.consumeRun();
+    applyRunRateLimitHeaders(res, allowance);
+    if (!allowance.allowed) {
+      res.setHeader("Retry-After", String(allowance.retryAfterSeconds));
+      sendJson(res, 429, { error: "rate_limited" });
+      return;
+    }
+    if (!runtimeGuard.tryAcquireRun()) {
+      res.setHeader("Retry-After", "2");
+      sendJson(res, 503, { error: "busy" });
+      return;
+    }
+    try {
+      const deadline = createRequestDeadline({
+        deadlineMs: Math.min(requestDeadlineMs, 12000), responseReserveMs: 500
+      });
+      const plan = modelRouter.plan({ capability: "text" });
+      const generated = await executeWithFallback({
+        plan, intent: "text",
+        providerFor: selection => modelRouter.providerFor(selection),
+        deadline,
+        execute: async ({ provider, selection }) => provider.extractText(
+          await createTextResponse(provider, {
+            model: selection.id, purpose: "general",
+            instructions: prepared.instructions, input: prepared.input
+          }, deadline)
+        )
+      });
+      const answer = String(generated.result || "").trim().slice(0, 2000);
+      if (!answer) {
+        sendJson(res, 503, { error: "assistant_unavailable" });
+        return;
+      }
+      sendJson(res, 200, { answer });
+    } catch {
+      if (!res.headersSent) sendJson(res, 503, { error: "assistant_unavailable" });
+      else if (!res.writableEnded) res.end();
     } finally {
       runtimeGuard.releaseRun();
     }
