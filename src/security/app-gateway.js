@@ -17,13 +17,23 @@ const LANGUAGES = Object.freeze({ es: "Spanish", pl: "Polish", en: "English" });
 function appFor(id) {
   return typeof id === "string" && Object.hasOwn(APPS, id) ? APPS[id] : null;
 }
+function hasSharedAppToken(app, token, env) {
+  return Object.values(APPS).some(other => other !== app && env[other.token] === token);
+}
+function authorizedRestaurant(authorization, env = {}) {
+  const secret = String(env.RINCON_IA_CHAT_TOKEN || "");
+  const supplied = Buffer.from(String(authorization || ""));
+  const expected = Buffer.from("Bearer " + secret);
+  return secret.length >= 32 && !hasSharedAppToken(APPS["rincon-web"], secret, env) &&
+    supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+}
 function authorizedApp(id, authorization, env = {}) {
   const app = appFor(id);
   if (!app || typeof authorization !== "string" || authorization.length > 512) return false;
   const token = env[app.token];
   if (typeof token !== "string" || token.length < 32 || token.length > 400) return false;
   // Do not allow the same credential to be configured for multiple apps.
-  if (Object.values(APPS).some(other => other !== app && env[other.token] === token)) return false;
+  if (hasSharedAppToken(app, token, env)) return false;
   const expected = Buffer.from("Bearer " + token);
   const supplied = Buffer.from(authorization);
   return expected.length === supplied.length && crypto.timingSafeEqual(expected, supplied);
@@ -47,4 +57,4 @@ function prepareAppQuestion(id, body) {
     input: JSON.stringify({ history, question: body.question.trim() })
   };
 }
-module.exports = { authorizedApp, prepareAppQuestion };
+module.exports = { authorizedApp, authorizedRestaurant, prepareAppQuestion };

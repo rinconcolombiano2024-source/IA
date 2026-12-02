@@ -5,7 +5,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { createRuntimeGuard, parsePositiveInteger } = require("./src/security/runtime-guard");
 const { isPublicRequest } = require("./src/security/public-routes");
-const { authorizedApp, prepareAppQuestion } = require("./src/security/app-gateway");
+const { authorizedApp, authorizedRestaurant, prepareAppQuestion } = require("./src/security/app-gateway");
 const { createRequestDeadline } = require("./src/core/request-deadline");
 const {
   readJsonBody,
@@ -118,13 +118,7 @@ const server = http.createServer(async (req, res) => {
   // Separate machine-to-machine credential for restaurant chat. Never reuse
   // the administrator's Basic authentication or expose provider API keys.
   if (req.method === "POST" && url.pathname === "/api/restaurant-chat") {
-    const secret = String(env.RINCON_IA_CHAT_TOKEN || "");
-    const supplied = String(req.headers.authorization || "");
-    const expected = "Bearer " + secret;
-    const valid = secret.length >= 32 &&
-      Buffer.byteLength(supplied) === Buffer.byteLength(expected) &&
-      crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
-    if (!valid) {
+    if (!authorizedRestaurant(req.headers.authorization, env)) {
       sendJson(res, 401, { error: "unauthorized" });
       return;
     }
