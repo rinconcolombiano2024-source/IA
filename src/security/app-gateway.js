@@ -32,7 +32,7 @@ function prepareAppQuestion(id, body) {
   const app = appFor(id);
   if (!app || !body || typeof body !== "object" || Array.isArray(body) ||
       typeof body.question !== "string" || !body.question.trim() || body.question.length > 1500 ||
-      !Object.hasOwn(LANGUAGES, body.locale)) return null;
+      typeof body.locale !== "string" || !Object.hasOwn(LANGUAGES, body.locale)) return null;
   const history = Array.isArray(body.history) ? body.history.slice(-24).filter(item =>
     item && ["user", "assistant"].includes(item.role) && typeof item.text === "string" &&
     item.text.length <= 800).slice(-6).map(({ role, text }) => ({ role, text })) : [];
