@@ -96,6 +96,10 @@ const server = http.createServer(async (req, res) => {
   const requestId = crypto.randomUUID();
   applySecurityHeaders(req, res);
   res.setHeader("X-Request-ID", requestId);
+  // Public commit provenance helps detect stale production aliases without
+  // revealing environment variables, credentials or private runtime details.
+  const revision = String(process.env.VERCEL_GIT_COMMIT_SHA || "");
+  if (/^[a-f0-9]{40}$/i.test(revision)) res.setHeader("X-Mi-Ia-Revision", revision);
 
   let url;
   try {

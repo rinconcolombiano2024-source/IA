@@ -109,3 +109,39 @@ test("public homepage works while paid and private routes stay protected", { tim
   const deniedWrite = await fetch(base + "/api/public-status", { method: "POST" });
   assert.equal(deniedWrite.status, 401);
 });
+
+test("public homepage and assets remain available without admin credentials", { timeout: 20000 }, async (t) => {
+  const port = await choosePort();
+  const child = spawn(process.execPath, [path.join(__dirname, "../server.js")], {
+    env: { ...process.env, PORT: String(port), VERCEL: "1",
+      VERCEL_GIT_COMMIT_SHA: "a".repeat(40),
+      APP_AUTH_USER: "", APP_AUTH_PASSWORD: "", RINCON_IA_CHAT_TOKEN: "",
+      RC_ORDERA_IA_TOKEN: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "",
+      GEMINI_API_KEY: "", XAI_API_KEY: "", GROQ_API_KEY: "",
+      AI_STATE_STORE: "local", AI_MODEL_DISCOVERY_ENABLED: "false" },
+    stdio: "ignore"
+  });
+  t.after(() => { if (child.exitCode === null) child.kill(); });
+  const base = "http://127.0.0.1:" + port;
+  let home;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    try { home = await fetch(base + "/"); break; } catch {}
+    await new Promise(resolve => setTimeout(resolve, 80));
+  }
+  assert.ok(home);
+  assert.equal(home.status, 200);
+  assert.equal(home.headers.get("x-mi-ia-revision"), "a".repeat(40));
+  assert.match(await home.text(), /id="promptForm"/);
+  for (const resource of ["/index.html", "/app.js", "/styles.css", "/api/public-status"]) {
+    assert.equal((await fetch(base + resource)).status, 200, resource);
+  }
+  for (const resource of ["/api/history", "/api/health", "/generated/job/file.pdf"]) {
+    const response = await fetch(base + resource);
+    assert.equal(response.status, 503, resource);
+    assert.equal((await response.json()).code, "AUTH_NOT_CONFIGURED");
+  }
+  for (const resource of ["/api/restaurant-chat", "/api/integrations/rc-ordera/chat"]) {
+    const response = await fetch(base + resource, {method: "POST", headers: {"Content-Type":"application/json"}, body: "{}"});
+    assert.equal(response.status, 401, resource);
+  }
+});

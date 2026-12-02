@@ -17,11 +17,26 @@ async function request(path, options = {}) {
 }
 
 async function verify() {
+  const home = await request("/");
+  const revision = home.headers.get("x-mi-ia-revision");
+  if (home.status !== 200 || !String(home.headers.get("content-type")).includes("text/html")) {
+    throw new Error("GET /: expected HTML 200; got " + home.status + "; revision=" + (revision || "unknown"));
+  }
+  if (!(await home.text()).includes('id="promptForm"')) {
+    throw new Error("Production homepage is not the expected IA interface");
+  }
+  const expected = process.env.GITHUB_SHA;
+  if (revision && expected && revision !== expected) {
+    throw new Error("Production revision differs from expected GitHub SHA: " + revision);
+  }
   const status = await request("/api/public-status", {
     headers: { Accept: "application/json" }
   });
   if (status.status !== 200) {
-    throw new Error("GET /api/public-status: expected 200; got " + status.status);
+    const code = await status.json().then(value => value?.code).catch(() => null);
+    throw new Error("GET /api/public-status: expected 200; got " + status.status +
+      "; code=" + (typeof code === "string" && /^[A-Z0-9_]{1,60}$/.test(code) ? code : "unknown") +
+      "; revision=" + (status.headers.get("x-mi-ia-revision") || "unknown"));
   }
   if (!String(status.headers.get("content-type")).includes("application/json")) {
     throw new Error("Public status did not return JSON");
@@ -32,23 +47,15 @@ async function verify() {
     throw new Error("Public status has an unexpected access policy");
   }
 
-  const home = await request("/");
-  if (home.status !== 200) {
-    throw new Error("GET /: expected 200; got " + home.status);
-  }
-  if (!String(home.headers.get("content-type")).includes("text/html")) {
-    throw new Error("Public homepage is not HTML");
-  }
-  const html = await home.text();
-  if (!html.includes("id=\"promptForm\"")) {
-    throw new Error("Production is not serving the expected IA page");
-  }
-
   const app = await request("/app.js");
-  if (app.status !== 200) {
+  if (app.status !== 200 || !/javascript/i.test(app.headers.get("content-type") || "")) {
     throw new Error("GET /app.js: expected 200; got " + app.status);
   }
 
+  const css = await request("/styles.css");
+  if (css.status !== 200 || !String(css.headers.get("content-type")).includes("text/css")) {
+    throw new Error("Public stylesheet unavailable");
+  }
   // Empty prompt is rejected before any provider invocation even if auth breaks.
   const denied = await request("/api/run", {
     method: "POST",
@@ -65,7 +72,7 @@ async function verify() {
     throw new Error("Anonymous JSON API call unexpectedly triggers HTTP Basic login");
   }
 
-  console.log("PASS: public website reachable; API generation requires authentication.");
+  console.log("PASS: public website reachable; API generation requires authentication. Revision: " + (revision || "not advertised"));
 }
 
 let lastError = null;
