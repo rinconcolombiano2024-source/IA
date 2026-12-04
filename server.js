@@ -212,6 +212,24 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Optional incident classifier: no model calls, storage or external actions.
+  const diagnosticMatch = /^\/api\/integrations\/([a-z0-9-]+)\/diagnostics$/.exec(url.pathname);
+  if (req.method === "POST" && diagnosticMatch && env.MI_IA_MAX_DIAGNOSTICS_ENABLED === "true") {
+    if (!authorizedApp(diagnosticMatch[1], req.headers.authorization, env)) {
+      sendJson(res, 401, { error: "unauthorized" });
+      return;
+    }
+    try {
+      const result = require("./src/core/integration-diagnostics").classifyIncident(
+        await readJsonBody(req, { limitBytes: 512 })
+      );
+      sendJson(res, result ? 200 : 400, result || { error: "invalid_request" });
+    } catch (error) {
+      sendSafeServerError(res, error, requestId);
+    }
+    return;
+  }
+
   // Scoped service integration; never grants access to admin, history or artifacts.
   const appMatch = /^\/api\/integrations\/([a-z0-9-]+)\/chat$/.exec(url.pathname);
   if (req.method === "POST" && appMatch) {

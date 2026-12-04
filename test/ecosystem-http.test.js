@@ -41,7 +41,7 @@ test("all integration HTTP routes isolate credentials before model invocation", 
   const child = spawn(process.execPath, [path.join(fixture, "server.js")], {
     cwd: fixture,
     env: { PORT: String(port), VERCEL: "1", TMPDIR: temp, TEMP: temp, TMP: temp,
-      AI_STATE_STORE: "local", AI_MODEL_DISCOVERY_ENABLED: "false",
+      AI_STATE_STORE: "local", AI_MODEL_DISCOVERY_ENABLED: "false", MI_IA_MAX_DIAGNOSTICS_ENABLED: "true",
       APP_AUTH_USER: "fixture-admin", APP_AUTH_PASSWORD: "fixture-password-not-production",
       OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", GEMINI_API_KEY: "", XAI_API_KEY: "", GROQ_API_KEY: "", ...tokens },
     stdio: "ignore"
@@ -82,6 +82,24 @@ test("all integration HTTP routes isolate credentials before model invocation", 
     for (const [, other] of identities) {
       if (other !== key) await post(route, tokens[other], 401);
     }
+  }
+  for (const [app, key] of identities) {
+    const route = "/api/integrations/" + app + "/diagnostics";
+    await post(route, undefined, 401);
+    await post(route, tokens[key], 400);
+    for (const [, other] of identities) {
+      if (other !== key) await post(route, tokens[other], 401);
+    }
+    const result = await fetch(base + route, {
+      method: "POST", signal: AbortSignal.timeout(2000),
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + tokens[key] },
+      body: JSON.stringify({ signal: "unavailable" })
+    });
+    assert.equal(result.status, 200);
+    const diagnosis = await result.json();
+    assert.equal(diagnosis.verified, false);
+    assert.equal(diagnosis.executable, false);
+    assert.equal(diagnosis.signal, "unavailable");
   }
   await post("/api/restaurant-chat", undefined, 401);
   await post("/api/restaurant-chat", tokens.RC_ORDERA_IA_TOKEN, 401);
