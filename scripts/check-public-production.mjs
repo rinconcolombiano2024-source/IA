@@ -16,19 +16,38 @@ async function request(path, options = {}) {
   return response;
 }
 
+function safeDiagnosticToken(value) {
+  return typeof value === "string" && /^[A-Z0-9_]{1,60}$/.test(value) ? value : "unknown";
+}
+
+function verifyExpectedRevision(revision, expected) {
+  if (!expected) return;
+  if (!revision) throw new Error("Production revision header missing; cannot verify expected GitHub SHA");
+  if (revision !== expected) throw new Error("Production revision differs from expected GitHub SHA: " + (/^[a-f0-9]{40}$/i.test(revision) ? revision : "invalid"));
+}
+
+async function describeHomeFailure(home, revision) {
+  const platform = safeDiagnosticToken(home.headers.get("x-vercel-error"));
+  let code = "unknown";
+  if (String(home.headers.get("content-type")).includes("application/json")) {
+    code = safeDiagnosticToken(await home.json().then(value => value?.code).catch(() => null));
+  }
+  return "GET /: expected HTML 200; got " + home.status + "; revision=" +
+    (/^[a-f0-9]{40}$/i.test(revision || "") ? revision : "unknown") +
+    "; platform=" + platform + "; code=" + code;
+}
+
 async function verify() {
   const home = await request("/");
   const revision = home.headers.get("x-mi-ia-revision");
   if (home.status !== 200 || !String(home.headers.get("content-type")).includes("text/html")) {
-    throw new Error("GET /: expected HTML 200; got " + home.status + "; revision=" + (revision || "unknown"));
+    throw new Error(await describeHomeFailure(home, revision));
   }
   if (!(await home.text()).includes('id="promptForm"')) {
     throw new Error("Production homepage is not the expected IA interface");
   }
   const expected = process.env.GITHUB_SHA;
-  if (revision && expected && revision !== expected) {
-    throw new Error("Production revision differs from expected GitHub SHA: " + revision);
-  }
+  verifyExpectedRevision(revision, expected);
   const status = await request("/api/public-status", {
     headers: { Accept: "application/json" }
   });
