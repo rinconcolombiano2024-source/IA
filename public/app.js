@@ -10,6 +10,7 @@ const healthText = document.querySelector("#healthText");
 const modelText = document.querySelector("#modelText");
 
 let mode = "auto";
+let submitting = false;
 
 checkHealth();
 
@@ -32,7 +33,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   const prompt = promptInput.value.trim();
-  if (!prompt) return;
+  if (!prompt || submitting) return;
 
   addMessage("user", prompt);
   promptInput.value = "";
@@ -47,42 +48,70 @@ form.addEventListener("submit", async (event) => {
       body: JSON.stringify({ prompt, mode, format: formatSelect.value })
     });
 
-    const data = await response.json();
-    loadingMessage.remove();
+    const data = await readResponseObject(response);
 
     if (!response.ok) {
-      if (response.status === 401 || response.status === 503 && data.code === "AUTH_NOT_CONFIGURED") {
+      restorePrompt(prompt);
+      if (response.status === 401) {
         addMessage("ai", "IA está abierta al público, pero el uso de modelos todavía requiere una cuenta autorizada.", "El registro individual se habilitará antes del lanzamiento público de las funciones de pago.");
         return;
       }
-      addMessage("ai", data.error || "No pude completar la peticion.", data.detail || data.recovery);
+      if (response.status === 503 && data?.code === "AUTH_NOT_CONFIGURED") {
+        addMessage("ai", "La generación no está disponible por falta de configuración de acceso.", "Contacta con la administración. No compartas contraseñas ni claves.");
+        return;
+      }
+      const fallback = response.status >= 500
+        ? "El servicio no está disponible temporalmente (HTTP " + response.status + ")."
+        : "No pude completar la petición (HTTP " + response.status + ").";
+      addMessage("ai", data?.error || fallback, data?.detail || data?.recovery ||
+        "La petición se conserva. Si la ejecución es incierta, verifica el resultado antes de repetirla.");
       return;
     }
 
+    if (!data) throw new Error("Invalid response");
     renderResult(data, prompt);
-  } catch (error) {
-    loadingMessage.remove();
-    addMessage("ai", "No pude conectar con el servidor.", "Revisa que la app este encendida con start.ps1.");
+  } catch {
+    restorePrompt(prompt);
+    addMessage("ai", "No pude confirmar la respuesta del servidor.", "La petición se conserva. Comprueba la conexión y si el trabajo se completó antes de reenviarla.");
   } finally {
+    loadingMessage.remove();
     setLoading(false);
   }
 });
 
+function restorePrompt(prompt) {
+  // Never overwrite a new message drafted during a pending request.
+  if (!promptInput.value) promptInput.value = prompt;
+}
+
+async function readResponseObject(response) {
+  try {
+    const data = await response.json();
+    return data && typeof data === "object" && !Array.isArray(data) ? data : null;
+  } catch {
+    // Infrastructure failures can return HTML or an empty body instead of JSON.
+    return null;
+  }
+}
+
 async function checkHealth() {
   try {
     const response = await fetch("/api/public-status", { headers: { "Accept": "application/json" } });
-    if (!response.ok) throw new Error("No se pudo comprobar el estado.");
-    const data = await response.json();
-    healthDot.classList.toggle("is-ok", data.ok);
-    healthDot.classList.toggle("is-warn", !data.ok);
-    healthText.textContent = data.ok ? "IA pública" : "Servicio no disponible";
-    modelText.textContent = data.requiresAuthenticationForGeneration
+    const data = await readResponseObject(response);
+    if (!response.ok || data?.ok !== true || data?.publicAccess !== true) {
+      throw new Error("No se pudo comprobar el estado.");
+    }
+    healthDot.classList.toggle("is-ok", true);
+    healthDot.classList.toggle("is-warn", false);
+    healthText.textContent = "IA pública";
+    modelText.textContent = data.requiresAuthenticationForGeneration === true
       ? "Generación protegida; cuentas públicas pendientes"
-      : "Sistema disponible";
+      : "Acceso público comprobado; generación no verificada";
   } catch {
-    healthDot.classList.add("is-warn");
-    healthText.textContent = "Servidor apagado";
-    modelText.textContent = "Ejecuta start.ps1";
+    healthDot.classList.toggle("is-ok", false);
+    healthDot.classList.toggle("is-warn", true);
+    healthText.textContent = "Servicio no disponible";
+    modelText.textContent = "No se pudo verificar el servidor; comprueba la conexión o contacta con soporte.";
   }
 }
 
@@ -251,6 +280,7 @@ async function pollVideo(statusUrl, statusNode, linkNode) {
 }
 
 function setLoading(isLoading) {
+  submitting = isLoading;
   sendButton.disabled = isLoading;
   sendButton.textContent = isLoading ? "Creando..." : "Crear";
 }
