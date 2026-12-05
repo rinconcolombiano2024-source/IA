@@ -57,4 +57,8 @@ function prepareAppQuestion(id, body) {
     input: JSON.stringify({ history, question: body.question.trim() })
   };
 }
-module.exports = { authorizedApp, authorizedRestaurant, prepareAppQuestion };
+function appTokenName(id) {
+  return appFor(id)?.token;
+}
+
+module.exports = { authorizedApp, authorizedRestaurant, prepareAppQuestion, appTokenName, appIds: Object.freeze(Object.keys(APPS)) };

@@ -38,12 +38,32 @@ test("all integration HTTP routes isolate credentials before model invocation", 
   for (const entry of ["server.js", "src", "public"]) {
     fs.cpSync(path.join(source, entry), path.join(fixture, entry), { recursive: true });
   }
-  const child = spawn(process.execPath, [path.join(fixture, "server.js")], {
+  const providerCalls = path.join(temp, "provider-calls.log");
+  const providerFixture = path.join(temp, "provider-fixture.cjs");
+  fs.writeFileSync(providerFixture, String.raw`
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+globalThis.fetch = async (url, options) => {
+  assert.equal(String(url), "https://provider.fixture.invalid/v1/responses");
+  assert.equal(options.method, "POST");
+  const { instructions, input } = JSON.parse(options.body);
+  const language = /Respond in (?:natural )?(Spanish|Polish|English)\./.exec(instructions)?.[1];
+  assert.ok(language);
+  assert.ok(input.trim());
+  fs.appendFileSync(process.env.ECOSYSTEM_FIXTURE_PROVIDER_CALLS, language + "\n");
+  return new Response(JSON.stringify({ output_text: "Fixture response for " + language }), {
+    headers: { "content-type": "application/json" }
+  });
+};
+`);
+  const child = spawn(process.execPath, ["--require", providerFixture, path.join(fixture, "server.js")], {
     cwd: fixture,
     env: { PORT: String(port), VERCEL: "1", TMPDIR: temp, TEMP: temp, TMP: temp,
       AI_STATE_STORE: "local", AI_MODEL_DISCOVERY_ENABLED: "false", MI_IA_MAX_DIAGNOSTICS_ENABLED: "true",
       APP_AUTH_USER: "fixture-admin", APP_AUTH_PASSWORD: "fixture-password-not-production",
-      OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", GEMINI_API_KEY: "", XAI_API_KEY: "", GROQ_API_KEY: "", ...tokens },
+      AI_RUN_RATE_MAX: "40", OPENAI_API_KEY: "fixture-model-key", OPENAI_BASE_URL: "https://provider.fixture.invalid/v1",
+      ECOSYSTEM_FIXTURE_PROVIDER_CALLS: providerCalls,
+      ANTHROPIC_API_KEY: "", GEMINI_API_KEY: "", XAI_API_KEY: "", GROQ_API_KEY: "", ...tokens },
     stdio: "ignore"
   });
   const exited = new Promise(resolve => { child.once("close", resolve); child.once("error", resolve); });
@@ -101,6 +121,61 @@ test("all integration HTTP routes isolate credentials before model invocation", 
     assert.equal(diagnosis.executable, false);
     assert.equal(diagnosis.signal, "unavailable");
   }
+  async function getStatus(app, token, expected) {
+    const response = await fetch(base + "/api/integrations/" + app + "/status", {
+      headers: token ? { Authorization: "Bearer " + token } : {},
+      signal: AbortSignal.timeout(2000)
+    });
+    assert.equal(response.status, expected, app);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    const payload = await response.json();
+    if (expected === 200) {
+      assert.deepEqual(payload, { app, contractVersion: 1, diagnosticsEnabled: true });
+    } else {
+      assert.deepEqual(payload, { error: "unauthorized" });
+    }
+  }
+  for (const [app, key] of identities) {
+    await getStatus(app, undefined, 401);
+    await getStatus(app, tokens[key], 200);
+    for (const [, other] of identities) {
+      if (other !== key) await getStatus(app, tokens[other], 401);
+    }
+  }
+  await getStatus("unknown-app", tokens.RC_ORDERA_IA_TOKEN, 401);
+  const { verifyEcosystem } = await import("../scripts/check-ecosystem-gateway.mjs");
+  const report = await verifyEcosystem({
+    apps: identities.map(([app]) => app),
+    env: tokens,
+    fetchImpl: (url, options) => fetch(base + new URL(url).pathname, options)
+  });
+  assert.equal(report.passed, true);
+  assert.equal(report.authenticatedRoundTrips.length, identities.length);
+  for (const result of report.authenticatedRoundTrips) {
+    assert.equal(result.connection, "verified");
+    assert.equal(result.diagnostics, "verified");
+    assert.equal(result.chat, "not_run");
+  }
+  const missing = await verifyEcosystem({
+    apps: ["rc-ordera"],
+    env: {},
+    fetchImpl: (url, options) => fetch(base + new URL(url).pathname, options)
+  });
+  assert.equal(missing.passed, false);
+  assert.deepEqual(missing.authenticatedRoundTrips, [{ app: "rc-ordera", connection: "not_configured" }]);
+
+  const unavailable = await verifyEcosystem({
+    apps: ["rc-ordera"],
+    env: tokens,
+    fetchImpl: (url, options) => {
+      assert.equal(new URL(url).pathname, "/");
+      assert.equal(options.headers?.Authorization, undefined);
+      return Promise.resolve(new Response("", { status: 503 }));
+    }
+  });
+  assert.equal(unavailable.passed, false);
+  assert.equal(unavailable.authenticatedRoundTrips, "not_run");
+
   await post("/api/restaurant-chat", undefined, 401);
   await post("/api/restaurant-chat", tokens.RC_ORDERA_IA_TOKEN, 401);
   await post("/api/restaurant-chat", tokens.RINCON_IA_CHAT_TOKEN, 400);
@@ -108,4 +183,20 @@ test("all integration HTTP routes isolate credentials before model invocation", 
   const home = await fetch(base + "/", { signal: AbortSignal.timeout(2000) });
   assert.equal(home.status, 200);
   assert.match(await home.text(), /id="promptForm"/);
+  assert.equal(fs.existsSync(providerCalls), false);
+
+  for (const [app] of identities) {
+    const advisory = await verifyEcosystem({
+      apps: [app], includeChat: true, env: tokens,
+      fetchImpl: (url, options) => fetch(base + new URL(url).pathname, options)
+    });
+    assert.equal(advisory.passed, true, JSON.stringify(advisory));
+    assert.deepEqual(advisory.authenticatedRoundTrips[0].chat, {
+      es: { passed: true, status: 200 },
+      pl: { passed: true, status: 200 },
+      en: { passed: true, status: 200 }
+    });
+  }
+  const expectedLanguages = identities.flatMap(() => ["Spanish", "Polish", "English"]);
+  assert.deepEqual(fs.readFileSync(providerCalls, "utf8").trim().split("\n"), expectedLanguages);
 });
