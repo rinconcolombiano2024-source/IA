@@ -38,12 +38,32 @@ test("all integration HTTP routes isolate credentials before model invocation", 
   for (const entry of ["server.js", "src", "public"]) {
     fs.cpSync(path.join(source, entry), path.join(fixture, entry), { recursive: true });
   }
-  const child = spawn(process.execPath, [path.join(fixture, "server.js")], {
+  const providerCalls = path.join(temp, "provider-calls.log");
+  const providerFixture = path.join(temp, "provider-fixture.cjs");
+  fs.writeFileSync(providerFixture, String.raw`
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+globalThis.fetch = async (url, options) => {
+  assert.equal(String(url), "https://provider.fixture.invalid/v1/responses");
+  assert.equal(options.method, "POST");
+  const { instructions, input } = JSON.parse(options.body);
+  const language = /Respond in (?:natural )?(Spanish|Polish|English)\./.exec(instructions)?.[1];
+  assert.ok(language);
+  assert.ok(input.trim());
+  fs.appendFileSync(process.env.ECOSYSTEM_FIXTURE_PROVIDER_CALLS, language + "\n");
+  return new Response(JSON.stringify({ output_text: "Fixture response for " + language }), {
+    headers: { "content-type": "application/json" }
+  });
+};
+`);
+  const child = spawn(process.execPath, ["--require", providerFixture, path.join(fixture, "server.js")], {
     cwd: fixture,
     env: { PORT: String(port), VERCEL: "1", TMPDIR: temp, TEMP: temp, TMP: temp,
       AI_STATE_STORE: "local", AI_MODEL_DISCOVERY_ENABLED: "false", MI_IA_MAX_DIAGNOSTICS_ENABLED: "true",
       APP_AUTH_USER: "fixture-admin", APP_AUTH_PASSWORD: "fixture-password-not-production",
-      OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", GEMINI_API_KEY: "", XAI_API_KEY: "", GROQ_API_KEY: "", ...tokens },
+      AI_RUN_RATE_MAX: "40", OPENAI_API_KEY: "fixture-model-key", OPENAI_BASE_URL: "https://provider.fixture.invalid/v1",
+      ECOSYSTEM_FIXTURE_PROVIDER_CALLS: providerCalls,
+      ANTHROPIC_API_KEY: "", GEMINI_API_KEY: "", XAI_API_KEY: "", GROQ_API_KEY: "", ...tokens },
     stdio: "ignore"
   });
   const exited = new Promise(resolve => { child.once("close", resolve); child.once("error", resolve); });
@@ -163,4 +183,20 @@ test("all integration HTTP routes isolate credentials before model invocation", 
   const home = await fetch(base + "/", { signal: AbortSignal.timeout(2000) });
   assert.equal(home.status, 200);
   assert.match(await home.text(), /id="promptForm"/);
+  assert.equal(fs.existsSync(providerCalls), false);
+
+  for (const [app] of identities) {
+    const advisory = await verifyEcosystem({
+      apps: [app], includeChat: true, env: tokens,
+      fetchImpl: (url, options) => fetch(base + new URL(url).pathname, options)
+    });
+    assert.equal(advisory.passed, true, JSON.stringify(advisory));
+    assert.deepEqual(advisory.authenticatedRoundTrips[0].chat, {
+      es: { passed: true, status: 200 },
+      pl: { passed: true, status: 200 },
+      en: { passed: true, status: 200 }
+    });
+  }
+  const expectedLanguages = identities.flatMap(() => ["Spanish", "Polish", "English"]);
+  assert.deepEqual(fs.readFileSync(providerCalls, "utf8").trim().split("\n"), expectedLanguages);
 });
