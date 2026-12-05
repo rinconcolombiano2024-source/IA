@@ -212,6 +212,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  const statusMatch = /^\/api\/integrations\/([a-z0-9-]+)\/status$/.exec(url.pathname);
+  if (req.method === "GET" && statusMatch) {
+    const app = statusMatch[1];
+    if (!authorizedApp(app, req.headers.authorization, env)) {
+      sendJson(res, 401, { error: "unauthorized" });
+      return;
+    }
+    sendJson(res, 200, {
+      app,
+      contractVersion: 1,
+      diagnosticsEnabled: env.MI_IA_MAX_DIAGNOSTICS_ENABLED === "true"
+    });
+    return;
+  }
+
   // Optional incident classifier: no model calls, storage or external actions.
   const diagnosticMatch = /^\/api\/integrations\/([a-z0-9-]+)\/diagnostics$/.exec(url.pathname);
   if (req.method === "POST" && diagnosticMatch && env.MI_IA_MAX_DIAGNOSTICS_ENABLED === "true") {

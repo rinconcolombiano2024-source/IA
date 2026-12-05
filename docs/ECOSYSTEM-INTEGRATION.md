@@ -77,3 +77,27 @@ facts; AI must not invent opening status, prices, availability or order outcomes
 A successful hosting build is not sufficient evidence of a live integration.
 Do not enable additional services, create new branches, or change billing
 settings as part of this acceptance checklist.
+
+## Authenticated connectivity checks
+
+Each app can verify its gateway connection with a GET to
+`/api/integrations/{app}/status` and its own Bearer credential. The response
+contains the app ID, contract version and whether incident diagnostics are
+enabled. This request runs without model calls or access to operational data.
+
+```sh
+node scripts/check-ecosystem-gateway.mjs
+node scripts/check-ecosystem-gateway.mjs --app rc-ordera
+node scripts/check-ecosystem-gateway.mjs --all
+node scripts/check-ecosystem-gateway.mjs --app rc-ordera --chat
+```
+
+The default command verifies the public host and anonymous access controls.
+Run with `--app` from an authorized server environment containing that app's
+credential. Use `--all` from an authorized environment containing all seven
+credentials. The check verifies the app's authenticated status and actually
+calls incident diagnostics when enabled. The optional `--chat` flag exercises
+advisory responses for one app with fictional prompts in ES, PL and EN and
+may consume model credits. It uses the specialized endpoint for Rincón web. The report
+contains statuses and revision evidence when available. Run from each
+consumer's deployed environment to verify its own credentials and network path.

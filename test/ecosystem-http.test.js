@@ -101,6 +101,61 @@ test("all integration HTTP routes isolate credentials before model invocation", 
     assert.equal(diagnosis.executable, false);
     assert.equal(diagnosis.signal, "unavailable");
   }
+  async function getStatus(app, token, expected) {
+    const response = await fetch(base + "/api/integrations/" + app + "/status", {
+      headers: token ? { Authorization: "Bearer " + token } : {},
+      signal: AbortSignal.timeout(2000)
+    });
+    assert.equal(response.status, expected, app);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    const payload = await response.json();
+    if (expected === 200) {
+      assert.deepEqual(payload, { app, contractVersion: 1, diagnosticsEnabled: true });
+    } else {
+      assert.deepEqual(payload, { error: "unauthorized" });
+    }
+  }
+  for (const [app, key] of identities) {
+    await getStatus(app, undefined, 401);
+    await getStatus(app, tokens[key], 200);
+    for (const [, other] of identities) {
+      if (other !== key) await getStatus(app, tokens[other], 401);
+    }
+  }
+  await getStatus("unknown-app", tokens.RC_ORDERA_IA_TOKEN, 401);
+  const { verifyEcosystem } = await import("../scripts/check-ecosystem-gateway.mjs");
+  const report = await verifyEcosystem({
+    apps: identities.map(([app]) => app),
+    env: tokens,
+    fetchImpl: (url, options) => fetch(base + new URL(url).pathname, options)
+  });
+  assert.equal(report.passed, true);
+  assert.equal(report.authenticatedRoundTrips.length, identities.length);
+  for (const result of report.authenticatedRoundTrips) {
+    assert.equal(result.connection, "verified");
+    assert.equal(result.diagnostics, "verified");
+    assert.equal(result.chat, "not_run");
+  }
+  const missing = await verifyEcosystem({
+    apps: ["rc-ordera"],
+    env: {},
+    fetchImpl: (url, options) => fetch(base + new URL(url).pathname, options)
+  });
+  assert.equal(missing.passed, false);
+  assert.deepEqual(missing.authenticatedRoundTrips, [{ app: "rc-ordera", connection: "not_configured" }]);
+
+  const unavailable = await verifyEcosystem({
+    apps: ["rc-ordera"],
+    env: tokens,
+    fetchImpl: (url, options) => {
+      assert.equal(new URL(url).pathname, "/");
+      assert.equal(options.headers?.Authorization, undefined);
+      return Promise.resolve(new Response("", { status: 503 }));
+    }
+  });
+  assert.equal(unavailable.passed, false);
+  assert.equal(unavailable.authenticatedRoundTrips, "not_run");
+
   await post("/api/restaurant-chat", undefined, 401);
   await post("/api/restaurant-chat", tokens.RC_ORDERA_IA_TOKEN, 401);
   await post("/api/restaurant-chat", tokens.RINCON_IA_CHAT_TOKEN, 400);
