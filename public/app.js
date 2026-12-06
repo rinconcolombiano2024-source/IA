@@ -29,6 +29,13 @@ exampleButtons.forEach((button) => {
   });
 });
 
+promptInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (event.repeat || submitting || !promptInput.value.trim()) return;
+  form.requestSubmit();
+});
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
 
