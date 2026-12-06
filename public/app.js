@@ -133,7 +133,10 @@ function renderResult(data, prompt) {
     return;
   }
 
-  addMessage("ai", data.text || "Listo.", data.title);
+  const hasText = typeof data.text === "string" && data.text.trim().length > 0;
+  const hasFiles = Array.isArray(data.files) && data.files.length > 0;
+  if (!hasText && !hasFiles) throw new Error("Empty generation result");
+  addMessage("ai", hasText ? data.text : "Archivos creados.", data.title);
   if (Array.isArray(data.files) && data.files.length) {
     addFilesMessage(data.title || "Archivos creados", data.files);
   }
