@@ -43,11 +43,20 @@ async function describeFailure(route, expected, response) {
 
 export async function verifyPublicProduction({ base = publicUrl, expectedRevision, fetchImpl = fetch } = {}) {
   const origin = base.replace(/\/+$/, "");
-  const request = (path, options = {}) => fetchImpl(origin + path, {
-    redirect: "follow",
-    signal: AbortSignal.timeout(12_000),
-    ...options
-  });
+  const request = async (path, options = {}) => {
+    const response = await fetchImpl(origin + path, {
+      signal: AbortSignal.timeout(12_000),
+      ...options,
+      redirect: "manual"
+    });
+    // The smoke test must certify the configured endpoint, not a redirected
+    // login, deployment, or another origin. Never forward the POST probe.
+    if (response.redirected || (response.status >= 300 && response.status < 400)) {
+      await response.body?.cancel();
+      throw new Error(path + ": unexpected redirect");
+    }
+    return response;
+  };
   const home = await request("/");
   if (home.status !== 200 || !String(home.headers.get("content-type")).includes("text/html")) {
     throw new Error(await describeFailure("GET /", "HTML 200", home));

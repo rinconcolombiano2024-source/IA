@@ -99,3 +99,25 @@ test("the public smoke check reports the configuration error without logging res
     return true;
   });
 });
+
+test("production probes never follow redirects, including the anonymous POST", async () => {
+  for (const route of ["/", "/api/public-status", "/app.js", "/styles.css", "/api/run"]) {
+    const {calls,verify} = fixture({
+      [route]: () => new Response(null, {status: 307, headers: {location: "https://other.test/private"}})
+    });
+    await assert.rejects(verify(), /unexpected redirect/);
+    assert.ok(calls.every(call => call.redirect === "manual"));
+    assert.equal(calls.at(-1).path, route);
+  }
+});
+
+test("production probe rejects a response already marked as redirected", async () => {
+  const {verify} = fixture({
+    "/": () => {
+      const response = textResponse('<form id="promptForm"></form>', "text/html");
+      Object.defineProperty(response, "redirected", {value: true});
+      return response;
+    }
+  });
+  await assert.rejects(verify(), /unexpected redirect/);
+});
