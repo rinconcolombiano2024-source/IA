@@ -11,7 +11,7 @@
       <aside class="sidebar">
         <div class="brand">
           <p class="eyebrow">Mi IA Max</p>
-          <h1>Centro creativo de IA</h1>
+          <h1>Asistente de inteligencia artificial</h1>
         </div>
 
         <section class="status" aria-label="Estado del sistema">
@@ -84,16 +84,18 @@
         <p class="eyebrow" role="note">El sitio es público. La generación de contenido requiere acceso autorizado; estamos preparando cuentas individuales.</p>
 
         <form id="promptForm" class="composer">
-          <label class="sr-only" for="prompt">Peticion</label>
+          <label class="sr-only" for="prompt">Mensaje para MI IA MAX</label>
           <textarea
             id="prompt"
             name="prompt"
             rows="3"
-            placeholder="Ejemplo: Crea un menu de restaurante en PDF o programa una pagina web para mi negocio..."
+            placeholder="Pregunta a MI IA MAX o solicita un documento, código, imagen o video..."
+            aria-describedby="composerHelp"
             required
           ></textarea>
           <button id="sendButton" type="submit">Crear</button>
         </form>
+        <p id="composerHelp" class="eyebrow">Enter para enviar · Shift + Enter para una nueva línea.</p>
       </section>
     </main>
 
