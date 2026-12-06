@@ -125,9 +125,10 @@ async function readJsonBody(req, options = {}) {
         return;
       }
 
-      const raw = Buffer.concat(chunks, totalBytes).toString("utf8");
-
       try {
+        // Reject malformed UTF-8 instead of silently replacing invalid bytes.
+        const raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+          .decode(Buffer.concat(chunks, totalBytes));
         resolve(JSON.parse(raw));
       } catch {
         reject(
