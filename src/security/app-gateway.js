@@ -38,7 +38,15 @@ function authorizedApp(id, authorization, env = {}) {
   const supplied = Buffer.from(authorization);
   return expected.length === supplied.length && crypto.timingSafeEqual(expected, supplied);
 }
-function prepareAppQuestion(id, body) {
+function containsConfiguredAppCredential(texts, env) {
+  return Object.values(APPS).some(({ token }) => {
+    const credential = env[token];
+    return typeof credential === "string" && credential.length >= 32 &&
+      texts.some(text => text.includes(credential));
+  });
+}
+
+function prepareAppQuestion(id, body, env = {}) {
   const app = appFor(id);
   if (!app || !body || typeof body !== "object" || Array.isArray(body) ||
       typeof body.question !== "string" || !body.question.trim() || body.question.length > 1500 ||
@@ -46,6 +54,7 @@ function prepareAppQuestion(id, body) {
   const history = Array.isArray(body.history) ? body.history.slice(-24).filter(item =>
     item && ["user", "assistant"].includes(item.role) && typeof item.text === "string" &&
     item.text.length <= 800).slice(-6).map(({ role, text }) => ({ role, text })) : [];
+  if (containsConfiguredAppCredential([body.question, ...history.map(item => item.text)], env)) return null;
   return {
     instructions: [
       "You are MI IA MAX, a read-only assistant for the authorized application.",
@@ -61,4 +70,4 @@ function appTokenName(id) {
   return appFor(id)?.token;
 }
 
-module.exports = { authorizedApp, authorizedRestaurant, prepareAppQuestion, appTokenName, appIds: Object.freeze(Object.keys(APPS)) };
+module.exports = { authorizedApp, authorizedRestaurant, containsConfiguredAppCredential, prepareAppQuestion, appTokenName, appIds: Object.freeze(Object.keys(APPS)) };

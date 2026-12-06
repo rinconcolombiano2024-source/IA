@@ -21,3 +21,14 @@ test("reject invalid locale, unknown app and oversized questions", () => {
   assert.equal(prepareAppQuestion("unknown", {question:"x",locale:"es"}), null);
   assert.equal(prepareAppQuestion("rc-wallet", {question:"x".repeat(1501),locale:"es"}), null);
 });
+
+test("a configured connector credential is never included in an advisory prompt", () => {
+  for (const key of ["RC_ORDERA_IA_TOKEN", "RC_WALLET_IA_TOKEN"]) {
+    assert.equal(prepareAppQuestion("rc-ordera", { question: "Help with " + env[key], locale: "en" }, env), null);
+    assert.equal(prepareAppQuestion("rc-ordera", {
+      question: "Help", locale: "en", history: [{ role: "assistant", text: "Reflected " + env[key] }]
+    }, env), null);
+  }
+  const ordinary = prepareAppQuestion("rc-ordera", { question: "Explain integration tokens", locale: "en" }, env);
+  assert.equal(JSON.parse(ordinary.input).question, "Explain integration tokens");
+});

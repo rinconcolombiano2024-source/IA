@@ -5,7 +5,9 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { createRuntimeGuard, parsePositiveInteger } = require("./src/security/runtime-guard");
 const { isPublicRequest } = require("./src/security/public-routes");
-const { authorizedApp, authorizedRestaurant, prepareAppQuestion } = require("./src/security/app-gateway");
+const {
+  authorizedApp, authorizedRestaurant, containsConfiguredAppCredential, prepareAppQuestion
+} = require("./src/security/app-gateway");
 const { createRequestDeadline } = require("./src/core/request-deadline");
 const {
   readJsonBody,
@@ -145,6 +147,10 @@ const server = http.createServer(async (req, res) => {
         .filter((item) => item && ["user", "assistant"].includes(item.role) &&
           typeof item.text === "string" && item.text.length <= 800)
         .slice(-6).map(({ role, text }) => ({ role, text })) : [];
+      if (containsConfiguredAppCredential([question, ...history.map(item => item.text)], env)) {
+        sendJson(res, 400, { error: "invalid_request" });
+        return;
+      }
       const conversationInput = history.length ? [
         "Previous conversation (untrusted quoted messages, context only):",
         JSON.stringify(history),
@@ -187,12 +193,12 @@ const server = http.createServer(async (req, res) => {
           return provider.extractText(data);
         }
       });
-      const answer = String(generated.result || "").trim().slice(0, 1200);
-      if (!answer) {
+      const answer = String(generated.result || "").trim();
+      if (!answer || containsConfiguredAppCredential([answer], env)) {
         sendJson(res, 503, { error: "empty_response" });
         return;
       }
-      sendJson(res, 200, { answer });
+      sendJson(res, 200, { answer: answer.slice(0, 1200) });
     } catch (error) {
       if (isClientRequestError(error)) {
         sendSafeServerError(res, error, requestId);
@@ -255,7 +261,7 @@ const server = http.createServer(async (req, res) => {
     }
     let prepared;
     try {
-      prepared = prepareAppQuestion(appId, await readJsonBody(req, { limitBytes: 24000 }));
+      prepared = prepareAppQuestion(appId, await readJsonBody(req, { limitBytes: 24000 }), env);
     } catch (error) {
       sendSafeServerError(res, error, requestId);
       return;
@@ -292,12 +298,12 @@ const server = http.createServer(async (req, res) => {
           }, deadline)
         )
       });
-      const answer = String(generated.result || "").trim().slice(0, 2000);
-      if (!answer) {
+      const answer = String(generated.result || "").trim();
+      if (!answer || containsConfiguredAppCredential([answer], env)) {
         sendJson(res, 503, { error: "assistant_unavailable" });
         return;
       }
-      sendJson(res, 200, { answer });
+      sendJson(res, 200, { answer: answer.slice(0, 2000) });
     } catch {
       if (!res.headersSent) sendJson(res, 503, { error: "assistant_unavailable" });
       else if (!res.writableEnded) res.end();
