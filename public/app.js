@@ -67,6 +67,14 @@ form.addEventListener("submit", async (event) => {
         addMessage("ai", "IA está abierta al público, pero el uso de modelos todavía requiere una cuenta autorizada.", "El registro individual se habilitará antes del lanzamiento público de las funciones de pago.");
         return;
       }
+      if (response.status === 403 && data?.code === "PRIVATE_TOOL") {
+        addMessage("ai", "Esta herramienta requiere autorización. Puedes usar el chat público en modo Texto o Auto.", "Tu petición se conserva. Selecciona Texto para recibir una respuesta sin archivos descargables ni multimedia.");
+        return;
+      }
+      if (response.status === 429 && data?.code === "RATE_LIMITED") {
+        addMessage("ai", "Se alcanzó el límite temporal de consultas.", "Tu petición se conserva. Vuelve a intentarlo más tarde; no se enviará automáticamente.");
+        return;
+      }
       if (response.status === 503 && data?.code === "AUTH_NOT_CONFIGURED") {
         addMessage("ai", "La generación no está disponible por falta de configuración de acceso.", "Contacta con la administración. No compartas contraseñas ni claves.");
         return;

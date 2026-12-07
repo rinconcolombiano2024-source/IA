@@ -112,3 +112,19 @@ test("public text policy is shown without claiming that the model responded",asy
   assert.match(h.nodes["#modelText"].textContent,/aún no verificada/);
   assert.equal(h.calls(),0);
 });
+
+test("public private-tool and rate-limit errors explain recovery without resubmitting", async()=>{
+  for (const [status, code, pattern] of [
+    [403,"PRIVATE_TOOL",/modo Texto o Auto/],
+    [429,"RATE_LIMITED",/límite temporal de consultas/]
+  ]) {
+    const h=harness(async()=>json(status,{code,error:"provider internal message"}));
+    h.nodes["#prompt"].value="Conservar esta consulta";
+    await h.submit();
+    assert.match(h.output(),pattern);
+    assert.doesNotMatch(h.output(),/provider internal message/);
+    assert.equal(h.nodes["#prompt"].value,"Conservar esta consulta");
+    assert.equal(h.nodes["#sendButton"].disabled,false);
+    assert.equal(h.calls(),1);
+  }
+});
