@@ -104,3 +104,11 @@ test("public health distinguishes verified access from unavailable service",asyn
     assert.doesNotMatch(h.nodes["#modelText"].textContent,/start\.ps1/);
   }
 });
+
+test("public text policy is shown without claiming that the model responded",async()=>{
+  const h=harness(async()=>json(200,{}),async()=>json(200,{ok:true,publicAccess:true,requiresAuthenticationForGeneration:false,publicTextOnly:true}));
+  await tick();
+  assert.match(h.nodes["#modelText"].textContent,/Chat de texto público/);
+  assert.match(h.nodes["#modelText"].textContent,/aún no verificada/);
+  assert.equal(h.calls(),0);
+});

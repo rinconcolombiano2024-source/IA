@@ -428,3 +428,9 @@ select:focus {
     grid-template-columns: 1fr;
   }
 }
+
+/* Keep keyboard focus clear and long responses within the conversation column. */
+.bubble{min-width:0;overflow-wrap:anywhere}
+.mode:focus-visible,.examples button:focus-visible{outline:3px solid #8bd8cf;outline-offset:3px}
+.composer button:focus-visible,textarea:focus-visible,select:focus-visible,.file-card:focus-visible{outline:3px solid #0f766e;outline-offset:3px}
+@media(max-width:520px){.messages,.composer{padding-inline:12px}.bubble{max-width:100%}.mode{overflow-wrap:anywhere}}

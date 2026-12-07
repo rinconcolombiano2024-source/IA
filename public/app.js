@@ -17,7 +17,11 @@ checkHealth();
 modeButtons.forEach((button) => {
   button.addEventListener("click", () => {
     mode = button.dataset.mode;
-    modeButtons.forEach((item) => item.classList.toggle("is-active", item === button));
+    modeButtons.forEach((item) => {
+      const active = item === button;
+      item.classList.toggle("is-active", active);
+      item.setAttribute("aria-pressed", String(active));
+    });
     promptInput.focus();
   });
 });
@@ -113,7 +117,9 @@ async function checkHealth() {
     healthText.textContent = "IA pública";
     modelText.textContent = data.requiresAuthenticationForGeneration === true
       ? "Generación protegida; cuentas públicas pendientes"
-      : "Acceso público comprobado; generación no verificada";
+      : data.requiresAuthenticationForGeneration === false && data.publicTextOnly === true
+        ? "Chat de texto público; respuesta del modelo aún no verificada"
+        : "Acceso público comprobado; generación no verificada";
   } catch {
     healthDot.classList.toggle("is-ok", false);
     healthDot.classList.toggle("is-warn", true);

@@ -14,7 +14,7 @@
           <h1>Asistente de inteligencia artificial</h1>
         </div>
 
-        <section class="status" aria-label="Estado del sistema">
+        <section class="status" aria-label="Estado del sistema" role="status">
           <div>
             <span class="dot" id="healthDot"></span>
             <strong id="healthText">Revisando sistema</strong>
@@ -25,16 +25,16 @@
         <section aria-label="Capacidades">
           <h2>Modo</h2>
           <div class="mode-grid">
-            <button class="mode is-active" data-mode="auto" type="button">Auto</button>
-            <button class="mode" data-mode="text" type="button">Texto</button>
-            <button class="mode" data-mode="document" type="button">Documento</button>
-            <button class="mode" data-mode="restaurant" type="button">Menu</button>
-            <button class="mode" data-mode="book" type="button">Libro</button>
-            <button class="mode" data-mode="code" type="button">Codigo</button>
-            <button class="mode" data-mode="website" type="button">Web</button>
-            <button class="mode" data-mode="image" type="button">Imagen</button>
-            <button class="mode" data-mode="video" type="button">Video</button>
-            <button class="mode" data-mode="repair" type="button">Reparar</button>
+            <button class="mode is-active" data-mode="auto" type="button" aria-pressed="true">Auto</button>
+            <button class="mode" data-mode="text" type="button" aria-pressed="false">Texto</button>
+            <button class="mode" data-mode="document" type="button" aria-pressed="false">Documento</button>
+            <button class="mode" data-mode="restaurant" type="button" aria-pressed="false">Menu</button>
+            <button class="mode" data-mode="book" type="button" aria-pressed="false">Libro</button>
+            <button class="mode" data-mode="code" type="button" aria-pressed="false">Codigo</button>
+            <button class="mode" data-mode="website" type="button" aria-pressed="false">Web</button>
+            <button class="mode" data-mode="image" type="button" aria-pressed="false">Imagen</button>
+            <button class="mode" data-mode="video" type="button" aria-pressed="false">Video</button>
+            <button class="mode" data-mode="repair" type="button" aria-pressed="false">Reparar</button>
           </div>
         </section>
 
@@ -57,7 +57,7 @@
         </section>
       </aside>
 
-      <section class="main-panel" aria-live="polite">
+      <section class="main-panel">
         <header class="topbar">
           <div>
             <p class="eyebrow">Asistente multimodal</p>
@@ -72,16 +72,16 @@
           </select>
         </header>
 
-        <div id="messages" class="messages">
+        <div id="messages" class="messages" role="log" aria-label="Conversación" aria-live="polite" aria-relevant="additions text">
           <article class="message ai">
             <div class="avatar">AI</div>
             <div class="bubble">
-              Dime lo que quieres crear. Puedo escribir, generar documentos descargables, crear codigo, preparar menus, estructurar libros, hacer imagenes y arrancar videos si tu cuenta tiene acceso.
+              Pregunta lo que necesites: consultas, traducciones, ideas o código en texto. Las herramientas de archivos e imágenes y vídeo siguen protegidas.
             </div>
           </article>
         </div>
 
-        <p class="eyebrow" role="note">El sitio es público. La generación de contenido requiere acceso autorizado; estamos preparando cuentas individuales.</p>
+        <p class="eyebrow" role="note">El chat de texto está diseñado para acceso público sin registro. Los documentos descargables, imágenes, vídeos y otras herramientas privadas requieren autorización. La disponibilidad del servicio se comprueba por separado.</p>
 
         <form id="promptForm" class="composer">
           <label class="sr-only" for="prompt">Mensaje para MI IA MAX</label>
