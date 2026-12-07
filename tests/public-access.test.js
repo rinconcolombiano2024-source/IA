@@ -37,7 +37,7 @@ function choosePort() {
   });
 }
 
-test("public homepage works while paid and private routes stay protected", { timeout: 20000 }, async (t) => {
+test("public text access preserves private route and multimedia protection", { timeout: 20000 }, async (t) => {
   const port = await choosePort();
   const child = spawn(process.execPath, [path.join(__dirname, "../server.js")], {
     env: {
@@ -83,7 +83,8 @@ test("public homepage works while paid and private routes stay protected", { tim
   assert.equal(publicStatus.status, 200);
   const publicInfo = await publicStatus.json();
   assert.equal(publicInfo.publicAccess, true);
-  assert.equal(publicInfo.requiresAuthenticationForGeneration, true);
+  assert.equal(publicInfo.requiresAuthenticationForGeneration, false);
+  assert.equal(publicInfo.publicTextOnly, true);
   assert.equal(Object.hasOwn(publicInfo, "apiKeyConfigured"), false);
 
   for (const resource of ["/api/health", "/api/history", "/generated/anything/file.pdf"]) {
@@ -94,10 +95,19 @@ test("public homepage works while paid and private routes stay protected", { tim
   const anonymousRun = await fetch(base + "/api/run", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ prompt: "Hola" })
+    body: JSON.stringify({ prompt: "" })
   });
-  assert.equal(anonymousRun.status, 401);
+  assert.equal(anonymousRun.status, 400);
+  assert.equal((await anonymousRun.json()).code, "INVALID_PROMPT");
   assert.equal(anonymousRun.headers.has("www-authenticate"), false);
+
+  const privateTool = await fetch(base + "/api/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ prompt: "", mode: "image" })
+  });
+  assert.equal(privateTool.status, 403);
+  assert.equal((await privateTool.json()).code, "PRIVATE_TOOL");
 
   const loginHeader = {
     Authorization: "Basic " + Buffer.from("smoke-admin:smoke-secret-not-for-production").toString("base64")

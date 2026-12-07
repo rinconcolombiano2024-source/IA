@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 
 // Read-only production smoke test. No API key, password or paid model call is needed.
-// Intentionally sends an empty prompt for the anonymous POST auth check.
+// Intentionally sends an empty prompt to verify public text validation without paid generation.
 const publicUrl = "https://rinconcolombianoia.vercel.app";
 const revisionPattern = /^[a-f0-9]{40}$/i;
 const retries = 20;
@@ -76,7 +76,7 @@ export async function verifyPublicProduction({ base = publicUrl, expectedRevisio
   verifyExpectedRevision("GET /api/public-status", status, expected);
   const data = await status.json();
   if (data?.ok !== true || data?.publicAccess !== true ||
-      data?.requiresAuthenticationForGeneration !== true) {
+      data?.requiresAuthenticationForGeneration !== false || data?.publicTextOnly !== true) {
     throw new Error("Public status has an unexpected access policy");
   }
 
@@ -98,14 +98,14 @@ export async function verifyPublicProduction({ base = publicUrl, expectedRevisio
     },
     body: JSON.stringify({ prompt: "" })
   });
-  if (denied.status !== 401 || !isJson(denied)) {
-    throw new Error(await describeFailure("POST /api/run", "JSON 401", denied));
+  if (denied.status !== 400 || !isJson(denied)) {
+    throw new Error(await describeFailure("POST /api/run", "JSON 400", denied));
   }
   if (denied.headers.has("www-authenticate")) {
     throw new Error("Anonymous JSON API call unexpectedly triggers HTTP Basic login");
   }
-  if (await errorCode(denied) !== "AUTH_REQUIRED") {
-    throw new Error("POST /api/run: 401 response is missing the application's AUTH_REQUIRED code");
+  if (await errorCode(denied) !== "INVALID_PROMPT") {
+    throw new Error("POST /api/run: 400 response is missing the application's INVALID_PROMPT code");
   }
   verifyExpectedRevision("POST /api/run", denied, expected);
   return revision;
@@ -119,7 +119,7 @@ async function main() {
         base: process.env.IA_PUBLIC_URL || publicUrl,
         expectedRevision: process.env.GITHUB_SHA
       });
-      console.log("PASS: public website reachable; API generation requires authentication. Revision: " + (revision || "not advertised"));
+      console.log("PASS: public website reachable; anonymous empty text request safely rejected. Revision: " + (revision || "not advertised"));
       return;
     } catch (error) {
       lastError = error;

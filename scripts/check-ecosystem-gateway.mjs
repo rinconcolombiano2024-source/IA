@@ -118,7 +118,7 @@ export async function verifyEcosystem({ apps = [], includeChat = false, env = pr
   if (home.passed) {
     results.push(await probe(fetchImpl, "/api/public-status", 200, {}, async response => {
       const value = await readJson(response, 2048);
-      return value?.ok === true && value.publicAccess === true && value.requiresAuthenticationForGeneration === true;
+      return value?.ok === true && value.publicAccess === true && value.requiresAuthenticationForGeneration === false && value.publicTextOnly === true;
     }));
   }
   const statusPaths = [...(selected.length ? selected : appIds), "unknown-app"].map(app => integrationPath(app) + "/status");
