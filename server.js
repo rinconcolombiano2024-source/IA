@@ -47,6 +47,15 @@ const runtimeGuard = createRuntimeGuard({
   maxPromptChars: env.AI_MAX_PROMPT_CHARS
 });
 
+// Rate-limit public request intake independently. Invalid anonymous payloads
+// must not spend the shared provider execution budget of authorized apps.
+const publicIntakeGuard = createRuntimeGuard({
+  windowMs: env.AI_RUN_RATE_WINDOW_MS,
+  maxRuns: env.AI_RUN_RATE_MAX,
+  maxConcurrentRuns: env.AI_MAX_CONCURRENT_RUNS,
+  maxPromptChars: env.AI_MAX_PROMPT_CHARS
+});
+
 const requestDeadlineMs = parsePositiveInteger(env.AI_REQUEST_DEADLINE_MS, 280_000, 10_000, 1_800_000);
 const responseReserveMs = parsePositiveInteger(env.AI_RESPONSE_RESERVE_MS, 2_000, 500, 30_000);
 const openAiProvider = createOpenAIProvider({ env });
@@ -316,17 +325,18 @@ const server = http.createServer(async (req, res) => {
   // Anonymous chat is deliberately isolated from private history and artifacts.
   // Requests with credentials continue through the existing authenticated flow.
   if (req.method === "POST" && url.pathname === "/api/run" && !req.headers.authorization) {
-    const allowance = runtimeGuard.consumeRun();
+    const allowance = publicIntakeGuard.consumeRun();
     applyRunRateLimitHeaders(res, allowance);
     if (!allowance.allowed) {
       sendJson(res, 429, { error: "Limite temporal de consultas alcanzado.", code: "RATE_LIMITED", requestId });
       return;
     }
-    if (!runtimeGuard.tryAcquireRun()) {
+    if (!publicIntakeGuard.tryAcquireRun()) {
       res.setHeader("Retry-After", "2");
       sendJson(res, 503, { error: "La IA esta ocupada. Intenta nuevamente.", code: "SERVER_BUSY", requestId });
       return;
     }
+    let executionAcquired = false;
     try {
       const body = await readJsonBody(req, { limitBytes: 24000 });
       const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
@@ -337,6 +347,19 @@ const server = http.createServer(async (req, res) => {
       }
       if (!prompt || prompt.length > 4000 || !runtimeGuard.validatePrompt(prompt).ok) {
         sendJson(res, 400, { error: "Escribe una consulta de hasta 4000 caracteres.", code: "INVALID_PROMPT", requestId });
+        return;
+      }
+      // Only a valid text request can consume a shared execution slot.
+      if (!runtimeGuard.tryAcquireRun()) {
+        res.setHeader("Retry-After", "2");
+        sendJson(res, 503, { error: "La IA esta ocupada. Intenta nuevamente.", code: "SERVER_BUSY", requestId });
+        return;
+      }
+      executionAcquired = true;
+      const executionAllowance = runtimeGuard.consumeRun();
+      if (!executionAllowance.allowed) {
+        applyRunRateLimitHeaders(res, executionAllowance);
+        sendJson(res, 429, { error: "Limite temporal de consultas alcanzado.", code: "RATE_LIMITED", requestId });
         return;
       }
       const deadline = createRequestDeadline({ deadlineMs: Math.min(requestDeadlineMs, 30000), responseReserveMs: 1000 });
@@ -363,7 +386,8 @@ const server = http.createServer(async (req, res) => {
       if (!res.headersSent) sendSafeServerError(res, error, requestId);
       else if (!res.writableEnded) res.end();
     } finally {
-      runtimeGuard.releaseRun();
+      if (executionAcquired) runtimeGuard.releaseRun();
+      publicIntakeGuard.releaseRun();
     }
     return;
   }

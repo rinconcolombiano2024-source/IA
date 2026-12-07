@@ -46,6 +46,8 @@ test("public text access preserves private route and multimedia protection", { t
       VERCEL: "1",
       APP_AUTH_USER: "smoke-admin",
       APP_AUTH_PASSWORD: "smoke-secret-not-for-production",
+      AI_RUN_RATE_MAX: "2",
+      AI_RUN_RATE_WINDOW_MS: "60000",
       OPENAI_API_KEY: "",
       ANTHROPIC_API_KEY: "",
       GEMINI_API_KEY: "",
@@ -114,7 +116,19 @@ test("public text access preserves private route and multimedia protection", { t
   };
   const authorizedHealth = await fetch(base + "/api/health", { headers: loginHeader });
   assert.equal(authorizedHealth.status, 200);
-  assert.equal((await authorizedHealth.json()).ok, true);
+  const health = await authorizedHealth.json();
+  assert.equal(health.ok, true);
+  assert.equal(health.runtimeProtection.remainingRuns, 2, "invalid guest requests must not spend authorized execution quota");
+  assert.equal(health.runtimeProtection.activeRuns, 0);
+  const throttled = await fetch(base + "/api/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: "" })
+  });
+  assert.equal(throttled.status, 429, "public intake remains bounded");
+  assert.equal((await throttled.json()).code, "RATE_LIMITED");
+  const after = await fetch(base + "/api/health", { headers: loginHeader });
+  assert.equal((await after.json()).runtimeProtection.remainingRuns, 2);
 
   const deniedWrite = await fetch(base + "/api/public-status", { method: "POST" });
   assert.equal(deniedWrite.status, 401);
