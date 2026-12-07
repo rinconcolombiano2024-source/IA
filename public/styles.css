@@ -43,7 +43,7 @@ select {
 }
 
 .app-shell {
-  width: min(1320px, calc(100vw - 28px));
+  width: min(1320px, calc(100% - 28px));
   min-height: calc(100vh - 28px);
   margin: 14px auto;
   display: grid;
@@ -164,7 +164,7 @@ select {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
   background: #f8fafc;
 }
 
