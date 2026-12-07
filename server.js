@@ -313,6 +313,61 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Anonymous chat is deliberately isolated from private history and artifacts.
+  // Requests with credentials continue through the existing authenticated flow.
+  if (req.method === "POST" && url.pathname === "/api/run" && !req.headers.authorization) {
+    const allowance = runtimeGuard.consumeRun();
+    applyRunRateLimitHeaders(res, allowance);
+    if (!allowance.allowed) {
+      sendJson(res, 429, { error: "Limite temporal de consultas alcanzado.", code: "RATE_LIMITED", requestId });
+      return;
+    }
+    if (!runtimeGuard.tryAcquireRun()) {
+      res.setHeader("Retry-After", "2");
+      sendJson(res, 503, { error: "La IA esta ocupada. Intenta nuevamente.", code: "SERVER_BUSY", requestId });
+      return;
+    }
+    try {
+      const body = await readJsonBody(req, { limitBytes: 24000 });
+      const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
+      const mode = String(body?.mode || "auto").toLowerCase();
+      if (!["auto", "chat", "text"].includes(mode)) {
+        sendJson(res, 403, { error: "El chat publico admite consultas de texto. Las herramientas de archivos y multimedia siguen protegidas.", code: "PRIVATE_TOOL", requestId });
+        return;
+      }
+      if (!prompt || prompt.length > 4000 || !runtimeGuard.validatePrompt(prompt).ok) {
+        sendJson(res, 400, { error: "Escribe una consulta de hasta 4000 caracteres.", code: "INVALID_PROMPT", requestId });
+        return;
+      }
+      const deadline = createRequestDeadline({ deadlineMs: Math.min(requestDeadlineMs, 30000), responseReserveMs: 1000 });
+      const plan = modelRouter.plan({ capability: "text" });
+      const generated = await executeWithFallback({
+        plan, intent: "text",
+        providerFor: selection => modelRouter.providerFor(selection),
+        deadline,
+        execute: async ({ provider, selection }) => provider.extractText(
+          await createTextResponse(provider, {
+            model: selection.id, purpose: "general",
+            instructions: "Eres MI IA MAX, asistente publico. Responde en el idioma del usuario. Ayuda con consultas, traducciones y codigo. No tienes acceso a datos privados ni herramientas administrativas. No afirmes haber ejecutado acciones externas.",
+            input: prompt
+          }, deadline, 0)
+        )
+      });
+      const answer = String(generated.result || "").trim();
+      if (!answer) {
+        sendJson(res, 503, { error: "No hay respuesta disponible.", code: "EMPTY_RESPONSE", requestId });
+        return;
+      }
+      sendJson(res, 200, { type: "text", title: "MI IA MAX", text: answer, files: [] });
+    } catch (error) {
+      if (!res.headersSent) sendSafeServerError(res, error, requestId);
+      else if (!res.writableEnded) res.end();
+    } finally {
+      runtimeGuard.releaseRun();
+    }
+    return;
+  }
+
   if (!isPublicRequest(req.method, url.pathname) && !authorizeRequest(req, res)) {
     return;
   }
@@ -322,7 +377,8 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, {
         ok: true,
         publicAccess: true,
-        requiresAuthenticationForGeneration: true
+        requiresAuthenticationForGeneration: false,
+        publicTextOnly: true
       });
       return;
     }
