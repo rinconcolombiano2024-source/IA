@@ -128,3 +128,12 @@ test("public private-tool and rate-limit errors explain recovery without resubmi
     assert.equal(h.calls(),1);
   }
 });
+
+ test("public failure displays a safe request reference and preserves query", async()=> {
+  const requestId="12345678-1234-1234-1234-123456789abc";
+  const h=harness(async()=>json(502,{code:"MODEL_REQUEST_REJECTED",error:"El proveedor rechazó la solicitud.",requestId}));
+  h.nodes["#prompt"].value="hola";
+  await h.submit();
+  assert.match(h.output(),/Referencia: 12345678-1234-1234-1234-123456789abc/);
+  assert.equal(h.nodes["#prompt"].value,"hola");
+});

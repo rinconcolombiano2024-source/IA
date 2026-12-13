@@ -82,8 +82,10 @@ form.addEventListener("submit", async (event) => {
       const fallback = response.status >= 500
         ? "El servicio no está disponible temporalmente (HTTP " + response.status + ")."
         : "No pude completar la petición (HTTP " + response.status + ").";
-      addMessage("ai", data?.error || fallback, data?.detail || data?.recovery ||
-        "La petición se conserva. Si la ejecución es incierta, verifica el resultado antes de repetirla.");
+      const reference = typeof data?.requestId === "string" && /^[a-f0-9-]{36}$/i.test(data.requestId)
+        ? " Referencia: " + data.requestId : "";
+      addMessage("ai", data?.error || fallback, (data?.detail || data?.recovery ||
+        "La petición se conserva. Si la ejecución es incierta, verifica el resultado antes de repetirla.") + reference);
       return;
     }
 

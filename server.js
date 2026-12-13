@@ -26,6 +26,7 @@ const { createModelRouter, capabilityForIntent } = require("./src/core/model-rou
 const { buildVideoUrls, parseVideoRoute } = require("./src/core/video-route");
 const { executeWithFallback } = require("./src/core/fallback-executor");
 const { createProviderHealth } = require("./src/core/provider-health");
+const { publicChatFailure, requirePublicText } = require("./src/core/public-chat-recovery");
 
 const rootDir = __dirname;
 const publicDir = path.join(rootDir, "public");
@@ -368,13 +369,13 @@ const server = http.createServer(async (req, res) => {
         plan, intent: "text",
         providerFor: selection => modelRouter.providerFor(selection),
         deadline,
-        execute: async ({ provider, selection }) => provider.extractText(
+        execute: async ({ provider, selection }) => requirePublicText(provider.extractText(
           await createTextResponse(provider, {
             model: selection.id, purpose: "general",
             instructions: "Eres MI IA MAX, asistente publico. Responde en el idioma del usuario. Ayuda con consultas, traducciones y codigo. No tienes acceso a datos privados ni herramientas administrativas. No afirmes haber ejecutado acciones externas.",
             input: prompt
           }, deadline, 0)
-        )
+        ))
       });
       const answer = String(generated.result || "").trim();
       if (!answer) {
@@ -383,8 +384,16 @@ const server = http.createServer(async (req, res) => {
       }
       sendJson(res, 200, { type: "text", title: "MI IA MAX", text: answer, files: [] });
     } catch (error) {
-      if (!res.headersSent) sendSafeServerError(res, error, requestId);
-      else if (!res.writableEnded) res.end();
+      if (!res.headersSent) {
+        const failure = publicChatFailure(error);
+        if (failure) {
+          console.error("Public chat failure", requestId, failure.code);
+          sendJson(res, failure.status, { error: failure.message, code: failure.code, requestId });
+        } else {
+          if (!isClientRequestError(error)) console.error("Public chat failure", requestId, "UNCLASSIFIED");
+          sendSafeServerError(res, error, requestId);
+        }
+      } else if (!res.writableEnded) res.end();
     } finally {
       if (executionAcquired) runtimeGuard.releaseRun();
       publicIntakeGuard.releaseRun();

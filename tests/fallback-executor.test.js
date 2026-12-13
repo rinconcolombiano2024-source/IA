@@ -223,3 +223,14 @@ test("router classification stops after terminal provider validation error", asy
 
   assert.equal(calls,1);
 });
+
+ test("missing upstream model can fall back for safe text operations", async () => {
+  let calls = 0;
+  const result = await executeWithFallback({
+    plan: {primary:selection("a","missing"),fallback:selection("b","available")},
+    intent:"text",providerFor,
+    execute:async()=>{if (++calls === 1) { const e = new Error("missing"); e.code="PROVIDER_HTTP_ERROR"; e.providerStatus=404; throw e; } return "ok";}
+  });
+  assert.equal(result.result,"ok");
+  assert.equal(result.fallbackUsed,true);
+});
